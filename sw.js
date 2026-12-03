@@ -1,5 +1,5 @@
 // Offline support: the app shell is cached, pages are fetched fresh when online.
-const CACHE = 'lps-v1';
+const CACHE = 'lps-v2';
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

@@ -235,7 +235,10 @@ input::placeholder{color:#a3879d;opacity:1}
   <footer class="foot">
     <button type="button" class="lnk" id="newBtn">New round</button>
     <button type="button" class="lnk" id="sndBtn">Sound: on</button>
+    <button type="button" class="lnk" id="expBtn">Back up</button>
+    <button type="button" class="lnk" id="impBtn">Restore</button>
     <button type="button" class="lnk" id="wipeBtn">Wipe all data</button>
+    <input type="file" id="impFile" accept=".json,application/json" hidden>
     <p id="saved">Saved on this device only.</p>
   </footer>
 </main>
@@ -497,6 +500,40 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#modal').hidden
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)render()});
 
 render();cloud();
+/* ---------- backup and restore ---------- */
+function note(t){lock=Date.now()+4000;say(t)}
+$('#expBtn').addEventListener('click',async()=>{
+  const name='last-pound-backup-'+today()+'.json',blob=new Blob([JSON.stringify({app:'last-pound-standing',saved:new Date().toISOString(),state:S},null,1)],{type:'application/json'});
+  try{
+    const f=new File([blob],name,{type:'application/json'});
+    if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:'Last Pound Standing backup'});note('Backup saved. Keep that file somewhere safe.');return}
+  }catch(e){if(e&&e.name==='AbortError')return}
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+  note('Backup downloaded. Keep that file somewhere safe.');
+});
+const num=v=>typeof v==='number'&&isFinite(v);
+const okDate=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v);
+function clean(raw){
+  const s=raw&&raw.state&&typeof raw.state==='object'?raw.state:raw;
+  if(!s||typeof s!=='object'||!Array.isArray(s.history))return null;
+  const out=fresh();
+  out.cur=['£','$','€'].includes(s.cur)?s.cur:'£';out.sound=s.sound!==false;out.cat=CAT[s.cat]?s.cat:'food';
+  out.history=s.history.filter(h=>h&&num(h.hp)&&okDate(h.start)&&okDate(h.end)).slice(0,30).map(h=>({start:h.start,end:h.end,base:num(h.base)?h.base:0,max:num(h.max)?h.max:0,hp:h.hp,cur:['£','$','€'].includes(h.cur)?h.cur:out.cur}));
+  const r=s.round;
+  if(r&&num(r.hp)&&r.hp>0&&okDate(r.start)&&okDate(r.end)&&Array.isArray(r.log)){
+    out.round={hp:r.hp,start:r.start,end:r.end,log:r.log.filter(e=>e&&num(e.a)&&e.a>0&&okDate(e.d)).map(e=>({id:String(e.id||Math.random().toString(36).slice(2)).slice(0,20),k:e.k==='heal'?'heal':'hit',a:e.a,l:String(e.l||'').slice(0,40),c:e.k==='heal'?null:(CAT[e.c]?e.c:'other'),d:e.d}))};
+  }else if(r)return null;
+  return out;
+}
+$('#impBtn').addEventListener('click',()=>{$('#impFile').value='';$('#impFile').click()});
+$('#impFile').addEventListener('change',async()=>{
+  const f=$('#impFile').files[0];if(!f)return;
+  let next=null;try{next=clean(JSON.parse(await f.text()))}catch(e){}
+  if(!next){note('That file is not a Last Pound Standing backup.');return}
+  const n=next.history.length+(next.round?1:0);
+  ask(`Restore this backup (${n} ${n===1?'round':'rounds'})? It replaces everything currently on this device.`,'Restore',()=>{S=next;lastIdle='';save();render();note('Backup restored. Welcome back, fighter.')});
+});
+
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
 </script>
