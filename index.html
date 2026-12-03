@@ -534,7 +534,12 @@ $('#impFile').addEventListener('change',async()=>{
   ask(`Restore this backup (${n} ${n===1?'round':'rounds'})? It replaces everything currently on this device.`,'Restore',()=>{S=next;lastIdle='';save();render();note('Backup restored. Welcome back, fighter.')});
 });
 
-if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+if('serviceWorker' in navigator&&location.protocol==='https:'){
+  const had=!!navigator.serviceWorker.controller;let reloaded=false;
+  // When a new version takes over, reload once so it shows straight away (only if nothing is half-typed).
+  navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!had||reloaded||$('#amt').value||$('#what').value||$('#hpIn').value)return;reloaded=true;location.reload()});
+  navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>{document.addEventListener('visibilitychange',()=>{if(!document.hidden)r.update().catch(()=>{})})}).catch(()=>{});
+}
 }
 </script>
 </body>
