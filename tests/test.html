@@ -48,6 +48,39 @@ test('category totals include hits and exclude income',()=>{
   const by=Budget.categoryTotals(r);
   return by.food===6&&by.travel===3&&Object.keys(by).length===2;
 });
+test('monthly entries starting on the 31st land on shorter month ends',()=>{
+  const entries=Budget.expandScheduled([{label:'Rent',amount:-800,cadence:'monthly',startDate:'2026-01-31'}],'2026-01-01','2026-04-30');
+  return entries.map(e=>e.d).join(',')==='2026-01-31,2026-02-28,2026-03-31,2026-04-30';
+});
+test('monthly entries on the 31st account for leap years',()=>{
+  const entries=Budget.expandScheduled([{label:'Pay',amount:2000,cadence:'monthly',startDate:'2024-01-31'}],'2024-02-01','2024-03-31');
+  return entries.map(e=>e.d).join(',')==='2024-02-29,2024-03-31';
+});
+test('fortnightly entries stay anchored across month boundaries',()=>{
+  const entries=Budget.expandScheduled([{label:'Pay',amount:500,cadence:'fortnightly',startDate:'2026-01-25'}],'2026-01-01','2026-03-31');
+  return entries.map(e=>e.d).join(',')==='2026-01-25,2026-02-08,2026-02-22,2026-03-08,2026-03-22';
+});
+test('scheduled entries stop at their inclusive end date',()=>{
+  const entries=Budget.expandScheduled([{label:'Rent',amount:-800,cadence:'monthly',startDate:'2026-01-31',endDate:'2026-02-15'}],'2026-01-01','2026-03-31');
+  return entries.length===1&&entries[0].d==='2026-01-31';
+});
+test('scheduled entries affect the forecast before their due date',()=>{
+  const r=round('2026-02-01','2026-02-28',100);
+  const entries=[{label:'Rent',amount:-40,cadence:'monthly',startDate:'2026-02-15'}];
+  const c=Budget.calc(r,'2026-02-01',entries);
+  return c.hp===100&&c.scheduledFuture.length===1&&Budget.forecast(c,r,'£',new Date(2026,1,1))==='At this pace you finish the round with about £60 left.';
+});
+test('scheduled income improves the forecast before payday',()=>{
+  const r=round('2026-02-01','2026-02-28',100);
+  const entries=[{label:'Pay',amount:500,cadence:'monthly',startDate:'2026-02-15'}];
+  const c=Budget.calc(r,'2026-02-01',entries);
+  return Budget.forecast(c,r,'£',new Date(2026,1,1))==='At this pace you finish the round with about £600 left.';
+});
+test('scheduled entries due today change round totals',()=>{
+  const r=round('2026-02-01','2026-02-28',100);
+  const c=Budget.calc(r,'2026-02-15',[{label:'Rent',amount:-40,cadence:'monthly',startDate:'2026-02-15'}]);
+  return c.hp===60&&c.hits===40&&c.by.bills===40;
+});
 const failed=results.some(line=>line.startsWith('FAIL'));
 document.title=failed?'FAIL':'PASS';
 document.querySelector('#results').textContent=results.join('\n')+'\n'+(failed?'FAIL':'PASS');
