@@ -8,6 +8,7 @@ A budget tracker that works like a fighting game. Your budget is your HP bar, ev
 - Set a budget and an end date (1 week, 2 weeks, end of month, or any date)
 - Log spending by category; big purchases land as critical hits
 - Shows how much is safe to spend per day, your average daily spend, and a forecast of whether you'll make it
+- Schedule recurring income and costs to appear automatically in the round and forecast
 - Breaks spending down by category and keeps a record of past rounds
 - Installs on a phone as an app and works offline
 - No account and no server. Data stays on your device; **Back up / Restore** saves it to a file or moves it to a new phone
