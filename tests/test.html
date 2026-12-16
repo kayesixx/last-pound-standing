@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Running budget tests</title>
+<body>
+<pre id="results"></pre>
+<script src="../js/budget.js"></script>
+<script>
+const results=[];
+function test(name,assertion){
+  try{if(!assertion())throw new Error('assertion failed');results.push('PASS '+name)}
+  catch(e){results.push('FAIL '+name+': '+e.message)}
+}
+const round=(start,end,hp,log=[])=>({start,end,hp,log});
+
+test('safe per day is zero when no days remain',()=>{
+  const c=Budget.calc(round('2026-01-01','2026-01-02',20), '2026-01-03');
+  return c.left===0&&c.safe===0;
+});
+test('overspending does not produce negative safe spend',()=>{
+  const c=Budget.calc(round('2026-01-01','2026-01-03',10,[{k:'hit',a:12,c:'food',d:'2026-01-02'}]), '2026-01-02');
+  return c.hp===-2&&c.safe===0;
+});
+test('income heals the budget mid-round',()=>{
+  const c=Budget.calc(round('2026-01-01','2026-01-05',20,[
+    {k:'hit',a:8,c:'food',d:'2026-01-02'},
+    {k:'heal',a:5,d:'2026-01-03'}
+  ]), '2026-01-03');
+  return c.max===25&&c.hp===17&&c.hits===8;
+});
+test('end-of-month and custom end dates set inclusive round lengths',()=>{
+  const eom=Budget.calc(round('2026-01-30','2026-01-31',20),'2026-01-30');
+  const custom=Budget.calc(round('2026-01-30','2026-02-02',20),'2026-01-30');
+  return eom.total===2&&custom.total===4;
+});
+test('forecast handles a round that ends today',()=>{
+  const r=round('2026-01-10','2026-01-10',10,[{k:'hit',a:2,c:'food',d:'2026-01-10'}]);
+  const c=Budget.calc(r,'2026-01-10');
+  return c.left===1&&Budget.forecast(c,r,'£',new Date(2026,0,10))==='At this pace you finish the round with about £8 left.';
+});
+test('category totals include hits and exclude income',()=>{
+  const r=round('2026-01-01','2026-01-03',20,[
+    {k:'hit',a:4,c:'food',d:'2026-01-01'},
+    {k:'hit',a:3,c:'travel',d:'2026-01-02'},
+    {k:'hit',a:2,c:'food',d:'2026-01-02'},
+    {k:'heal',a:7,d:'2026-01-03'}
+  ]);
+  const by=Budget.categoryTotals(r);
+  return by.food===6&&by.travel===3&&Object.keys(by).length===2;
+});
+const failed=results.some(line=>line.startsWith('FAIL'));
+document.title=failed?'FAIL':'PASS';
+document.querySelector('#results').textContent=results.join('\n')+'\n'+(failed?'FAIL':'PASS');
+</script>
+</body>
+</html>
