@@ -276,6 +276,8 @@ input::placeholder{color:#a3879d;opacity:1}
     <button type="button" class="lnk" id="newBtn">New round</button>
     <button type="button" class="lnk" id="sndBtn">Sound: on</button>
     <button type="button" class="lnk" id="expBtn">Back up</button>
+    <button type="button" class="lnk" id="csvBtn">Export CSV</button>
+    <label><input type="checkbox" id="csvHistory"> Include past rounds</label>
     <button type="button" class="lnk" id="impBtn">Restore</button>
     <button type="button" class="lnk" id="wipeBtn">Wipe all data</button>
     <input type="file" id="impFile" accept=".json,application/json" hidden>
@@ -291,6 +293,7 @@ input::placeholder{color:#a3879d;opacity:1}
 </div>
 
 <script src="js/budget.js"></script>
+<script src="js/export.js"></script>
 <script>
 {
 const $=s=>document.querySelector(s);
@@ -571,7 +574,7 @@ function renderCombos(){
 }
 function archive(){
   const r=S.round;if(!r)return;const c=calc();
-  if(r.log.length||c.over)S.history.unshift({start:r.start,end:c.over?r.end:today(),base:r.hp,max:c.max,hp:c.hp,cur:S.cur});
+  if(r.log.length||c.over)S.history.unshift({start:r.start,end:c.over?r.end:today(),base:r.hp,max:c.max,hp:c.hp,cur:S.cur,log:r.log});
   S.history=S.history.slice(0,30);S.round=null;lastIdle='';
 }
 function ask(msg,yes,cb){
@@ -660,17 +663,28 @@ $('#expBtn').addEventListener('click',async()=>{
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
   note('Backup downloaded. Keep that file somewhere safe.');
 });
+$('#csvBtn').addEventListener('click',()=>{
+  const includePast=$('#csvHistory').checked;
+  const entries=[];
+  if(includePast)S.history.slice().reverse().forEach((round,i)=>(round.log||[]).forEach(e=>entries.push({...e,round:i+1})));
+  if(S.round)S.round.log.forEach(e=>entries.push({...e,round:S.history.length+1}));
+  const csv=entriesToCsv(entries,includePast),blob=new Blob(['\ufeff',csv],{type:'text/csv;charset=utf-8'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='last-pound-standing-'+today()+'.csv';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+});
 const num=v=>typeof v==='number'&&isFinite(v);
 const okDate=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v);
+function cleanLog(log){
+  return log.filter(e=>e&&num(e.a)&&e.a>0&&okDate(e.d)).map(e=>({id:String(e.id||Math.random().toString(36).slice(2)).slice(0,20),k:e.k==='heal'?'heal':'hit',a:e.a,l:String(e.l||'').slice(0,40),c:e.k==='heal'?null:(CAT[e.c]?e.c:'other'),d:e.d,...(num(e.ts)?{ts:e.ts}:{}),...(e.n?{n:1}:{})}));
+}
 function clean(raw){
   const s=raw&&raw.state&&typeof raw.state==='object'?raw.state:raw;
   if(!s||typeof s!=='object'||!Array.isArray(s.history))return null;
   const out=fresh();
   out.cur=['£','$','€'].includes(s.cur)?s.cur:'£';out.cap=num(s.cap)&&s.cap>0?s.cap:30;out.dp=num(s.dp)&&s.dp>0?s.dp:6;out.nights=Array.isArray(s.nights)?s.nights.filter(x=>x&&okDate(x.d)&&num(x.sp)&&num(x.cap)).slice(0,20).map(x=>({d:x.d,cap:x.cap,sp:x.sp,dr:num(x.dr)?x.dr:0,w:num(x.w)?x.w:0})):[];out.sound=s.sound!==false;out.cat=CAT[s.cat]?s.cat:'food';
-  out.history=s.history.filter(h=>h&&num(h.hp)&&okDate(h.start)&&okDate(h.end)).slice(0,30).map(h=>({start:h.start,end:h.end,base:num(h.base)?h.base:0,max:num(h.max)?h.max:0,hp:h.hp,cur:['£','$','€'].includes(h.cur)?h.cur:out.cur}));
+  out.history=s.history.filter(h=>h&&num(h.hp)&&okDate(h.start)&&okDate(h.end)).slice(0,30).map(h=>({start:h.start,end:h.end,base:num(h.base)?h.base:0,max:num(h.max)?h.max:0,hp:h.hp,cur:['£','$','€'].includes(h.cur)?h.cur:out.cur,...(Array.isArray(h.log)?{log:cleanLog(h.log)}:{})}));
   const r=s.round;
   if(r&&num(r.hp)&&r.hp>0&&okDate(r.start)&&okDate(r.end)&&Array.isArray(r.log)){
-    out.round={hp:r.hp,start:r.start,end:r.end,log:r.log.filter(e=>e&&num(e.a)&&e.a>0&&okDate(e.d)).map(e=>({id:String(e.id||Math.random().toString(36).slice(2)).slice(0,20),k:e.k==='heal'?'heal':'hit',a:e.a,l:String(e.l||'').slice(0,40),c:e.k==='heal'?null:(CAT[e.c]?e.c:'other'),d:e.d,...(num(e.ts)?{ts:e.ts}:{}),...(e.n?{n:1}:{})}))};
+    out.round={hp:r.hp,start:r.start,end:r.end,log:cleanLog(r.log)};
   }else if(r)return null;
   return out;
 }

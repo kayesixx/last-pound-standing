@@ -9,6 +9,7 @@ A budget tracker that works like a fighting game. Your budget is your HP bar, ev
 - Log spending by category; big purchases land as critical hits
 - Shows how much is safe to spend per day, your average daily spend, and a forecast of whether you'll make it
 - Breaks spending down by category and keeps a record of past rounds
+- Export spending and income entries as CSV for spreadsheets and scripts
 - Installs on a phone as an app and works offline
 - No account and no server. Data stays on your device; **Back up / Restore** saves it to a file or moves it to a new phone
 
