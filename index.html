@@ -134,6 +134,7 @@ input::placeholder{color:#a3879d;opacity:1}
 .av,.amt{font:12px/1.2 var(--px);white-space:nowrap}
 .log,.hist{list-style:none;margin:0;padding:0}
 .log li{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:10px;padding:8px 0;border-top:2px dashed var(--rule)}
+.log .schedule-row{grid-template-columns:auto minmax(0,1fr) auto auto auto}
 .log li:first-child,.hist li:first-child{border-top:0}
 .dot{width:12px;height:12px;border-radius:3px}
 .li b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
@@ -244,6 +245,37 @@ input::placeholder{color:#a3879d;opacity:1}
     <i class="grille" aria-hidden="true"></i>
   </section>
 
+  <section class="panel" id="upcomingP" hidden>
+    <h2>Coming up</h2>
+    <ul class="hist" id="upcoming"></ul>
+  </section>
+
+  <section class="panel" id="scheduledP" hidden>
+    <h2>Scheduled entries</h2>
+    <form id="scheduledForm" novalidate>
+      <label class="lab" for="scheduleLabel">Name</label>
+      <input class="txt" id="scheduleLabel" maxlength="40" autocomplete="off" placeholder="Rent, monthly pay…">
+      <label class="lab" for="scheduleAmount">Amount (+ income, − cost)</label>
+      <input class="txt" id="scheduleAmount" inputmode="decimal" autocomplete="off" placeholder="-800 or 2000">
+      <label class="lab" for="scheduleCadence">Repeats</label>
+      <select class="txt" id="scheduleCadence">
+        <option value="weekly">Weekly</option>
+        <option value="fortnightly">Fortnightly</option>
+        <option value="monthly">Monthly</option>
+      </select>
+      <label class="lab" for="scheduleStart">First date</label>
+      <input class="txt" type="date" id="scheduleStart">
+      <label class="lab" for="scheduleEnd">Last date (optional)</label>
+      <input class="txt" type="date" id="scheduleEnd">
+      <p class="err" id="scheduleErr" role="alert"></p>
+      <div class="btns">
+        <button class="btn go" id="scheduleSave">Add entry</button>
+        <button type="button" class="btn plain" id="scheduleCancel" hidden>Cancel edit</button>
+      </div>
+    </form>
+    <ul class="log" id="scheduledList"></ul>
+  </section>
+
   <section class="panel" id="statsP" hidden>
     <h2>How the fight is going</h2>
     <div class="stats">
@@ -274,6 +306,7 @@ input::placeholder{color:#a3879d;opacity:1}
 
   <footer class="foot">
     <button type="button" class="lnk" id="newBtn">New round</button>
+    <button type="button" class="lnk" id="scheduleToggle" aria-expanded="false">Scheduled entries</button>
     <button type="button" class="lnk" id="sndBtn">Sound: on</button>
     <button type="button" class="lnk" id="expBtn">Back up</button>
     <button type="button" class="lnk" id="csvBtn">Export CSV</button>
@@ -301,7 +334,7 @@ const KEY='lps.v1';
 const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const CATS=[['food','Food','#ff8a3d'],['out','Going out','#a05cff'],['travel','Transport','#2fa8ff'],['shop','Shopping','#ff4f9a'],['bills','Bills','#19b88a'],['other','Other','#8c7a99']];
 const CAT={};CATS.forEach(([k,n,c])=>{CAT[k]={name:n,col:c}});
-const fresh=()=>({v:1,cur:'£',round:null,history:[],sound:true,cat:'food',t:0,night:null,nights:[],cap:30,dp:6});
+const fresh=()=>({v:1,cur:'£',round:null,history:[],scheduled:[],sound:true,cat:'food',t:0,night:null,nights:[],cap:30,dp:6});
 let S=fresh();
 try{const raw=JSON.parse(localStorage.getItem(KEY));if(raw&&typeof raw==='object')S=Object.assign(fresh(),raw)}catch(e){}
 
@@ -310,6 +343,9 @@ const pad=n=>String(n).padStart(2,'0');
 const ymd=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
 const parse=s=>{const[y,m,d]=String(s).split('-').map(Number);return new Date(y,m-1,d)};
 const days=(a,b)=>Math.round((parse(b)-parse(a))/864e5);
+const validYmd=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&ymd(parse(s))===s;
+const cleanScheduled=entries=>Array.isArray(entries)?entries.filter(e=>e&&typeof e.label==='string'&&e.label.trim()&&typeof e.amount==='number'&&isFinite(e.amount)&&e.amount!==0&&Math.round(e.amount*100)/100!==0&&['weekly','fortnightly','monthly'].includes(e.cadence)&&validYmd(e.startDate)&&(!e.endDate||validYmd(e.endDate)&&e.endDate>=e.startDate)).slice(0,200).map(e=>({id:String(e.id||Math.random().toString(36).slice(2)).slice(0,40),label:e.label.trim().slice(0,40),amount:Math.round(e.amount*100)/100,cadence:e.cadence,startDate:e.startDate,...(e.endDate?{endDate:e.endDate}:{})})): [];
+S.scheduled=cleanScheduled(S.scheduled);
 const today=()=>ymd(new Date());
 const plus=n=>{const d=new Date();d.setDate(d.getDate()+n);return ymd(d)};
 const eom=()=>{const d=new Date();return ymd(new Date(d.getFullYear(),d.getMonth()+1,0))};
@@ -319,6 +355,7 @@ const money=n=>moneyC(n,S.cur);
 const esc=s=>String(s).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 const show=(s,on)=>{$(s).hidden=!on};
 const parseAmt=s=>{s=String(s).trim();s=s.includes('.')?s.replace(/,/g,''):s.replace(',','.');const n=parseFloat(s.replace(/[^\d.]/g,''));return isFinite(n)?Math.round(n*100)/100:NaN};
+const parseSignedAmt=s=>{s=String(s).trim();if(!/^[+-]?\d+(?:[.,]\d{1,2})?$/.test(s))return NaN;const n=Number(s.replace(',','.'));return isFinite(n)?Math.round(n*100)/100:NaN};
 
 /* ---------- the fighter: a 16x16 pixel coin purse, one face per mood ---------- */
 const PAL={K:'#2a1430',S:'#d7deea',Y:'#ffd23f',H:'#fff2a8',O:'#e89a1c',E:'#2a1430',W:'#ffffff',C:'#ff8fb8',M:'#2a1430',D:'#5cc8ff'};
@@ -357,7 +394,7 @@ function idle(t){if(Date.now()<lock||t===lastIdle)return;lastIdle=t;say(t)}
 
 /* ---------- the money maths ---------- */
 function calc(){
-  return Budget.calc(S.round,today());
+  return Budget.calc(S.round,today(),S.scheduled);
 }
 function forecast(c){
   return Budget.forecast(c,S.round,S.cur);
@@ -389,11 +426,23 @@ function renderHist(){
   $('#hist').innerHTML=h.map(x=>`<li><span>${esc(fmtD(x.start))} to ${esc(fmtD(x.end))}</span><b class="${x.hp>=0?'up':'dn'}">${x.hp>=0?'Survived, '+esc(moneyC(x.hp,x.cur||'£'))+' left':'K.O., '+esc(moneyC(-x.hp,x.cur||'£'))+' over'}</b></li>`).join('');
 }
 
+function renderScheduled(){
+  const upcoming=S.scheduled.flatMap(e=>{
+    const from=e.startDate>today()?e.startDate:today(),until=parse(from);
+    until.setDate(until.getDate()+90);
+    return Budget.expandScheduled([e],from,ymd(until)).slice(0,1);
+  }).sort((a,b)=>a.d.localeCompare(b.d)).slice(0,5);
+  show('#upcomingP',upcoming.length>0);
+  $('#upcoming').innerHTML=upcoming.map(e=>`<li><span>${esc(fmtD(e.d))} · ${esc(e.l)}</span><b class="${e.amount>0?'up':'dn'}">${e.amount>0?'+':''}${esc(moneyC(e.amount,S.cur))}</b></li>`).join('');
+  $('#scheduledList').innerHTML=S.scheduled.length?S.scheduled.map(e=>`<li class="schedule-row"><i class="dot" style="background:${e.amount>0?'var(--hp)':'var(--bad)'}"></i><div class="li"><b>${esc(e.label)}</b><small>${esc(e.cadence)}, from ${esc(fmtD(e.startDate))}${e.endDate?' to '+esc(fmtD(e.endDate)):''}</small></div><span class="amt ${e.amount>0?'up':'dn'}">${e.amount>0?'+':''}${esc(moneyC(e.amount,S.cur))}</span><button type="button" class="lnk" data-edit="${esc(e.id)}">Edit</button><button type="button" class="x" data-delete="${esc(e.id)}" aria-label="Delete ${esc(e.label)}">×</button></li>`).join(''):'<li class="empty">No scheduled entries yet.</li>';
+}
+
 function render(){
   const r=S.round;
   $('#symP').textContent=S.cur;
   $('#sndBtn').textContent=S.sound?'Sound: on':'Sound: off';
   renderHist();
+  renderScheduled();
   if(!r){
     show('#setup',1);show('#play',0);show('#ended',0);['#statsP','#atkP','#logP'].forEach(s=>show(s,0));show('#nightHud',0);
     setBar(1,1);$('#hpTxt').textContent=S.cur+'??? / '+S.cur+'???';$('#dayTxt').textContent='Ready';
@@ -424,9 +473,9 @@ function render(){
   const rows=Object.entries(c.by).sort((a,b)=>b[1]-a[1]),top=rows.length?rows[0][1]:1;
   $('#atk').innerHTML=rows.length?rows.map(([k,v])=>{const ct=CAT[k]||CAT.other;return `<div class="arow"><span>${ct.name}</span><span class="track"><i style="width:${(v/top*100).toFixed(1)}%;background:${ct.col}"></i></span><span class="av">${esc(money(v))}</span></div>`}).join(''):'<p class="empty">No damage yet. Hits show up here by category.</p>';
 
-  $('#log').innerHTML=r.log.slice().reverse().map(e=>{
+  $('#log').innerHTML=r.log.concat(c.due).slice().sort((a,b)=>a.d.localeCompare(b.d)).reverse().map(e=>{
     const heal=e.k==='heal',ct=CAT[e.c]||CAT.other,crit=!heal&&e.a>=c.max*.1,name=e.l||(heal?'Money in':ct.name);
-    return `<li><i class="dot" style="background:${heal?'var(--hp)':ct.col}"></i><div class="li"><b>${esc(name)}</b><small>${heal?'Heal':ct.name}, ${esc(fmtD(e.d))}${crit?'<em>Crit</em>':''}</small></div><span class="amt ${heal?'up':'dn'}">${heal?'+':'−'}${esc(money(e.a))}</span><button type="button" class="x" data-id="${esc(e.id)}" aria-label="Remove ${esc(name)}">×</button></li>`;
+    return `<li><i class="dot" style="background:${heal?'var(--hp)':ct.col}"></i><div class="li"><b>${esc(name)}</b><small>${heal?'Heal':ct.name}, ${esc(fmtD(e.d))}${e.scheduled?' · Scheduled':''}${crit?'<em>Crit</em>':''}</small></div><span class="amt ${heal?'up':'dn'}">${heal?'+':'−'}${esc(money(e.a))}</span>${e.scheduled?'<span></span>':`<button type="button" class="x" data-id="${esc(e.id)}" aria-label="Remove ${esc(name)}">×</button>`}</li>`;
   }).join('')||'<li class="empty">Nothing has hit you yet. Log your first charge above.</li>';
 
   $('#endTxt').textContent=c.hp>=0?`Round ${n} cleared. You made it to ${fmtD(r.end)} with ${money(c.hp)} left.`:`Round ${n} lost. You finished ${money(-c.hp)} over budget.`;
@@ -598,7 +647,7 @@ async function cloud(){
     const id=await u.id();if(!id)return;
     const r=db.doc('data/users/'+id+'/game'),snap=await r.get();ref=r;
     const rem=snap.exists?snap.data():null;
-    if(rem&&rem.state&&(rem.state.t||0)>(S.t||0)){S=Object.assign(fresh(),JSON.parse(JSON.stringify(rem.state)));try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}lastIdle='';render()}
+    if(rem&&rem.state&&(rem.state.t||0)>(S.t||0)){S=Object.assign(fresh(),JSON.parse(JSON.stringify(rem.state)));S.scheduled=cleanScheduled(S.scheduled);try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}lastIdle='';render()}
     else if(S.t)push();
     $('#saved').textContent='Synced to your Claude account.';
   }catch(e){ref=null}
@@ -607,6 +656,42 @@ async function cloud(){
 /* ---------- wiring ---------- */
 $('#cats').innerHTML=CATS.map(([k,n,c])=>`<button type="button" data-c="${k}" aria-pressed="${S.cat===k}"><i style="background:${c}"></i>${n}</button>`).join('');
 $('#cats').addEventListener('click',e=>{const b=e.target.closest('[data-c]');if(!b)return;S.cat=b.dataset.c;$('#cats').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));save()});
+let editingScheduledId=null;
+function resetScheduledForm(){
+  $('#scheduledForm').reset();$('#scheduleStart').value=today();$('#scheduleErr').textContent='';
+  editingScheduledId=null;$('#scheduleSave').textContent='Add entry';show('#scheduleCancel',0);
+}
+$('#scheduleStart').value=today();
+$('#scheduleToggle').addEventListener('click',()=>{
+  const open=$('#scheduledP').hidden;show('#scheduledP',open);$('#scheduleToggle').setAttribute('aria-expanded',String(open));
+  if(open)$('#scheduleLabel').focus();
+});
+$('#scheduleCancel').addEventListener('click',resetScheduledForm);
+$('#scheduledForm').addEventListener('submit',e=>{
+  e.preventDefault();
+  const label=$('#scheduleLabel').value.trim(),amount=parseSignedAmt($('#scheduleAmount').value),cadence=$('#scheduleCadence').value,startDate=$('#scheduleStart').value,endDate=$('#scheduleEnd').value,err=$('#scheduleErr');
+  if(!label||label.length>40){err.textContent='Enter a name of up to 40 characters.';$('#scheduleLabel').focus();return}
+  if(!isFinite(amount)||amount===0){err.textContent='Enter a non-zero amount; use + for income or − for costs.';$('#scheduleAmount').focus();return}
+  if(!['weekly','fortnightly','monthly'].includes(cadence)||!validYmd(startDate)||endDate&&!validYmd(endDate)||endDate&&endDate<startDate){err.textContent='Check the first and last dates.';$('#scheduleStart').focus();return}
+  err.textContent='';
+  const entry={id:editingScheduledId||Math.random().toString(36).slice(2),label,amount,cadence,startDate,...(endDate?{endDate}:{})};
+  if(editingScheduledId){S.scheduled=S.scheduled.map(x=>x.id===editingScheduledId?entry:x)}
+  else S.scheduled.push(entry);
+  resetScheduledForm();save();render();
+});
+$('#scheduledList').addEventListener('click',e=>{
+  const edit=e.target.closest('[data-edit]'),remove=e.target.closest('[data-delete]');
+  if(edit){
+    const entry=S.scheduled.find(x=>x.id===edit.dataset.edit);if(!entry)return;
+    editingScheduledId=entry.id;$('#scheduleLabel').value=entry.label;$('#scheduleAmount').value=entry.amount;
+    $('#scheduleCadence').value=entry.cadence;$('#scheduleStart').value=entry.startDate;$('#scheduleEnd').value=entry.endDate||'';
+    $('#scheduleSave').textContent='Save changes';show('#scheduleCancel',1);$('#scheduleErr').textContent='';$('#scheduleLabel').focus();
+  }else if(remove){
+    S.scheduled=S.scheduled.filter(x=>x.id!==remove.dataset.delete);
+    if(editingScheduledId===remove.dataset.delete)resetScheduledForm();
+    save();render();
+  }
+});
 $('#presets').addEventListener('click',e=>{const b=e.target.closest('[data-d]');if(!b)return;$('#endIn').value=b.dataset.d==='eom'?eom():plus(+b.dataset.d-1);markPreset()});
 $('#endIn').addEventListener('change',markPreset);
 document.querySelectorAll('input[name=cur]').forEach(x=>x.addEventListener('change',()=>{$('#symS').textContent=x.value}));
@@ -680,7 +765,7 @@ function clean(raw){
   const s=raw&&raw.state&&typeof raw.state==='object'?raw.state:raw;
   if(!s||typeof s!=='object'||!Array.isArray(s.history))return null;
   const out=fresh();
-  out.cur=['£','$','€'].includes(s.cur)?s.cur:'£';out.cap=num(s.cap)&&s.cap>0?s.cap:30;out.dp=num(s.dp)&&s.dp>0?s.dp:6;out.nights=Array.isArray(s.nights)?s.nights.filter(x=>x&&okDate(x.d)&&num(x.sp)&&num(x.cap)).slice(0,20).map(x=>({d:x.d,cap:x.cap,sp:x.sp,dr:num(x.dr)?x.dr:0,w:num(x.w)?x.w:0})):[];out.sound=s.sound!==false;out.cat=CAT[s.cat]?s.cat:'food';
+  out.cur=['£','$','€'].includes(s.cur)?s.cur:'£';out.cap=num(s.cap)&&s.cap>0?s.cap:30;out.dp=num(s.dp)&&s.dp>0?s.dp:6;out.nights=Array.isArray(s.nights)?s.nights.filter(x=>x&&okDate(x.d)&&num(x.sp)&&num(x.cap)).slice(0,20).map(x=>({d:x.d,cap:x.cap,sp:x.sp,dr:num(x.dr)?x.dr:0,w:num(x.w)?x.w:0})):[];out.sound=s.sound!==false;out.cat=CAT[s.cat]?s.cat:'food';out.scheduled=cleanScheduled(s.scheduled);
   out.history=s.history.filter(h=>h&&num(h.hp)&&okDate(h.start)&&okDate(h.end)).slice(0,30).map(h=>({start:h.start,end:h.end,base:num(h.base)?h.base:0,max:num(h.max)?h.max:0,hp:h.hp,cur:['£','$','€'].includes(h.cur)?h.cur:out.cur,...(Array.isArray(h.log)?{log:cleanLog(h.log)}:{})}));
   const r=s.round;
   if(r&&num(r.hp)&&r.hp>0&&okDate(r.start)&&okDate(r.end)&&Array.isArray(r.log)){
