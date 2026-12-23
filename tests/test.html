@@ -5,6 +5,7 @@
 <body>
 <pre id="results"></pre>
 <script src="../js/budget.js"></script>
+<script src="../js/export.js"></script>
 <script>
 const results=[];
 function test(name,assertion){
@@ -47,6 +48,32 @@ test('category totals include hits and exclude income',()=>{
   ]);
   const by=Budget.categoryTotals(r);
   return by.food===6&&by.travel===3&&Object.keys(by).length===2;
+});
+test('CSV export returns just the header for no entries',()=>entriesToCsv([])==='date,time,type,category,label,amount,night_out');
+test('CSV export quotes labels with commas and doubled quotes',()=>{
+  const csv=entriesToCsv([{d:'2026-01-02',k:'hit',c:'food',l:'Lunch, "special"',a:12,n:0}]);
+  return csv.endsWith('2026-01-02,,spend,Food,"Lunch, ""special""",12.00,false');
+});
+test('CSV export quotes newlines and includes known local time',()=>{
+  const ts=new Date(2026,0,2,9,5).getTime();
+  const csv=entriesToCsv([{d:'2026-01-02',ts,k:'hit',c:'food',l:'Two\nlines',a:1}]);
+  return csv.endsWith('2026-01-02,09:05,spend,Food,"Two\nlines",1.00,false');
+});
+test('CSV export marks income entries',()=>{
+  const csv=entriesToCsv([{d:'2026-01-02',k:'heal',a:25,l:'Wages'}]);
+  return csv.endsWith('2026-01-02,,income,,Wages,25.00,false');
+});
+test('CSV export includes Night Out and optional round number',()=>{
+  const csv=entriesToCsv([{d:'2026-01-02',k:'hit',c:'out',a:8,n:1,round:2}],true);
+  return csv.endsWith('2026-01-02,,spend,Going out,,8.00,true,2')&&csv.startsWith('date,time,type,category,label,amount,night_out,round');
+});
+test('CSV export sorts entries oldest first',()=>{
+  const csv=entriesToCsv([
+    {d:'2026-01-03',k:'hit',a:3,l:'Later'},
+    {d:'2026-01-01',k:'hit',a:1,l:'First'},
+    {d:'2026-01-02',k:'hit',a:2,l:'Middle'}
+  ]);
+  return csv.indexOf('First')<csv.indexOf('Middle')&&csv.indexOf('Middle')<csv.indexOf('Later');
 });
 test('monthly entries starting on the 31st land on shorter month ends',()=>{
   const entries=Budget.expandScheduled([{label:'Rent',amount:-800,cadence:'monthly',startDate:'2026-01-31'}],'2026-01-01','2026-04-30');
